@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PARADOX</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+        <rect class="a" x="4" y="4" width="17" height="17" rx="3"/>
+        <rect class="b" x="11" y="11" width="17" height="17" rx="3"/>
+      </svg>
+      <h1>PARADOX</h1>
+    </div>
+    <span id="info-room" class="kecil"></span>
+  </header>
+
+  <section id="v-masuk">
+    <p class="tagline">Pecahkan sandinya bersama.<br>Kejar tujuanmu sendiri.</p>
+    <div class="kartu">
+      <label class="medan">Nama
+        <input id="in-nama" maxlength="12" value="Pemain" autocomplete="off">
+      </label>
+      <button id="btn-buat" class="utama lebar">Buat room</button>
+      <div class="pemisah"><span>atau</span></div>
+      <div class="baris">
+        <input id="in-kode" class="input-kode" maxlength="4" placeholder="KODE" autocapitalize="characters" autocomplete="off">
+        <button id="btn-gabung">Gabung</button>
+      </div>
+      <p id="pesan-masuk" class="kecil"></p>
+    </div>
+  </section>
+
+  <section id="v-lobi" class="tersembunyi">
+    <div class="kartu">
+      <h3>Kode room</h3>
+      <div class="baris">
+        <div id="kode-ubin" class="kode-ubin"></div>
+        <button id="btn-salin" class="sm">Salin</button>
+      </div>
+      <h3>Pemain</h3>
+      <ul id="daftar-pemain" class="chip-daftar"></ul>
+      <div class="baris" id="kontrol-host">
+        <button id="btn-bot">Tambah bot</button>
+        <button id="btn-mulai" class="utama">Mulai</button>
+      </div>
+      <p id="ket-lobi" class="kecil"></p>
+    </div>
+  </section>
+
+  <section id="v-main" class="tersembunyi">
+    <div class="kolom">
+      <div class="kiri">
+        <div class="bar-atas">
+          <h3>Papan</h3>
+          <div id="pips" class="pips" aria-label="Percobaan"></div>
+        </div>
+        <div id="papan" class="papan"></div>
+        <ul id="strip-pemain" class="chip-daftar"></ul>
+
+        <div class="kartu picker">
+          <h3>Pilih angka, lalu klik slot di papan</h3>
+          <div id="pad" class="pad"></div>
+          <button id="btn-kirim" class="utama lebar">Kunci</button>
+          <p id="ket-kirim" class="kecil"></p>
+        </div>
+
+        <h3 id="judul-petunjuk">Petunjuk</h3>
+        <ul id="petunjuk"></ul>
+
+        <h3>Riwayat tebakan</h3>
+        <div id="riwayat"></div>
+      </div>
+
+      <div class="kanan">
+        <div class="kartu rahasia">
+          <h3>Aturanmu</h3>
+          <p id="aturan-saya"></p>
+          <h3>Tujuan pribadi</h3>
+          <p id="tujuan-saya"></p>
+        </div>
+        <div id="chat" aria-live="polite"></div>
+        <div class="baris">
+          <input id="in-chat" maxlength="200" placeholder="Ketik pesan" autocomplete="off">
+          <button id="btn-chat" class="sm">Kirim</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-akhir" class="tersembunyi">
+    <h2 id="judul-akhir"></h2>
+    <p id="ket-akhir"></p>
+    <div class="gulir"><table id="tabel-akhir"></table></div>
+    <p id="solusi-akhir" class="kecil"></p>
+    <div class="baris"><button id="btn-ulang" class="utama">Main lagi</button></div>
+  </section>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/permainan.js"></script>
+<script src="js/jaringan.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
