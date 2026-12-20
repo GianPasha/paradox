@@ -1,96 +1,143 @@
-// Pembungkus PeerJS (WebRTC). Room code = bagian dari ID peer host.
+// Pembungkus MQTT lewat WebSocket (broker publik gratis).
+// Tidak memakai WebRTC, jadi tidak terkena masalah NAT/firewall antar perangkat.
 const KODE_HURUF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const PREFIX = 'paradox-';
-function buatKode() {
-  let k = '';
-  for (let i = 0; i < 4; i++) k += KODE_HURUF[Math.floor(Math.random() * KODE_HURUF.length)];
-  return k;
+const NS = 'paradox-v1';
+const BROKER = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://mqtt.eclipseprojects.io/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt'
+];
+
+function acakTeks(n, huruf) {
+  let s = '';
+  for (let i = 0; i < n; i++) s += huruf[Math.floor(Math.random() * huruf.length)];
+  return s;
+}
+function buatKode() { return acakTeks(4, KODE_HURUF); }
+function buatId() { return acakTeks(10, 'abcdefghijklmnopqrstuvwxyz0123456789'); }
+
+// Coba broker satu per satu sampai ada yang tersambung
+function sambungBroker(opsi, berhasil, gagal) {
+  let i = 0;
+  const coba = () => {
+    if (i >= BROKER.length) { gagal(); return; }
+    const url = BROKER[i++];
+    const c = mqtt.connect(url, { ...opsi, connectTimeout: 7000 });
+    let sudah = false;
+    const onErr = () => pindah();
+    const onClose = () => pindah();
+    const batas = setTimeout(() => pindah(), 8000);
+    const pindah = () => {
+      if (sudah) return;
+      sudah = true;
+      clearTimeout(batas);
+      c.off('error', onErr);
+      c.off('close', onClose);
+      c.on('error', () => {});
+      try { c.end(true); } catch (e) { /* abaikan */ }
+      coba();
+    };
+    c.once('connect', () => {
+      if (sudah) return;
+      sudah = true;
+      clearTimeout(batas);
+      c.off('error', onErr);
+      c.off('close', onClose);
+      console.log('Broker:', url);
+      berhasil(c);
+    });
+    c.on('error', onErr);
+    c.on('close', onClose);
+  };
+  coba();
 }
 
-// Server ICE. STUN membantu menemukan alamat publik. Jaringan ketat (data seluler,
-// wifi kampus) biasanya butuh TURN. Isi bagian TURN di bawah kalau sudah punya akun.
-const OPSI_PEER = {
-  debug: 1,
-  config: {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun2.l.google.com:19302' },
-      { urls: 'stun:global.stun.twilio.com:3478' }
-      // { urls: 'turn:ALAMAT_TURN:3478', username: 'USER', credential: 'PASSWORD' }
-    ]
-  }
-};
-
 const Jaringan = {
-  peer: null,
-  koneksi: {},   // host: id pemain -> koneksi
-  keHost: null,  // klien: koneksi ke host
+  client: null,
+  dasar: '',
+  id: null,
+  koneksi: {},            // host: id pemain yang aktif
+  _terlihat: new Set(),   // pembuang pesan ganda (QoS 1 bisa mengirim dua kali)
 
+  _baru(env) {
+    if (!env || !env.i || this._terlihat.has(env.i)) return false;
+    this._terlihat.add(env.i);
+    if (this._terlihat.size > 400) this._terlihat.delete(this._terlihat.values().next().value);
+    return true;
+  },
+  _baca(payload) { try { return JSON.parse(payload.toString()); } catch (e) { return null; } },
+  _kirim(topik, env) {
+    if (this.client && this.client.connected)
+      this.client.publish(topik, JSON.stringify(env), { qos: 1 });
+  },
+  _tutup() { try { if (this.client) this.client.end(true); } catch (e) { /* abaikan */ } },
+
+  // ---------- Host ----------
   jadiHost(kapanSiap, saatPesan, saatPutus, saatGalat) {
-    const coba = (sisa) => {
-      const kode = buatKode();
-      const peer = new Peer(PREFIX + kode, OPSI_PEER);
-      peer.on('open', () => { this.peer = peer; kapanSiap(kode); });
-      peer.on('connection', (c) => {
-        console.log('Pemain masuk:', c.peer);
-        this.koneksi[c.peer] = c;
-        c.on('data', (m) => saatPesan(c.peer, m));
-        c.on('close', () => { delete this.koneksi[c.peer]; saatPutus(c.peer); });
-        c.on('error', (e) => console.warn('Koneksi pemain bermasalah:', e));
-      });
-      // Kalau koneksi ke server pairing putus, room tidak bisa ditemukan lagi: sambungkan ulang
-      peer.on('disconnected', () => { console.warn('Putus dari server pairing, menyambung ulang...'); peer.reconnect(); });
-      peer.on('error', (e) => {
-        if (e.type === 'unavailable-id' && sisa > 0) { peer.destroy(); coba(sisa - 1); }
-        else saatGalat(e);
-      });
-    };
-    coba(5);
-  },
-
-  gabung(kode, status, kapanTerhubung, saatPesan, saatPutus, saatGalat) {
-    let selesai = false;
-    const peer = new Peer(OPSI_PEER);
-    const gagal = (e) => {
-      if (selesai) return;
-      selesai = true;
-      clearTimeout(batas);
-      try { peer.destroy(); } catch (x) { /* abaikan */ }
-      saatGalat(e);
-    };
-    const batas = setTimeout(() => gagal({ type: 'timeout' }), 20000);
-
-    status('Menghubungi server...');
-    peer.on('open', () => {
-      status('Mencari room...');
-      const c = peer.connect(PREFIX + kode.toUpperCase(), { reliable: true });
-
-      c.on('open', () => {
-        if (selesai) return;
-        selesai = true;
-        clearTimeout(batas);
-        this.peer = peer;
-        this.keHost = c;
-        kapanTerhubung();
-      });
-      c.on('data', saatPesan);
-      c.on('close', () => { if (this.keHost === c) saatPutus(); else gagal({ type: 'tertutup' }); });
-      c.on('error', gagal);
-
-      const pc = c.peerConnection;
-      if (pc) {
-        pc.addEventListener('iceconnectionstatechange', () => {
-          console.log('ICE:', pc.iceConnectionState);
-          if (pc.iceConnectionState === 'checking') status('Membuka koneksi ke host...');
-          if (pc.iceConnectionState === 'failed') gagal({ type: 'ice-failed' });
+    const kode = buatKode();
+    const dasar = `${NS}/${kode}`;
+    this.dasar = dasar;
+    sambungBroker(
+      {
+        clientId: 'ph-' + buatId(), clean: true, keepalive: 15,
+        // Kalau host hilang mendadak, broker memberi tahu semua pemain
+        will: { topic: dasar + '/all', qos: 1,
+                payload: JSON.stringify({ i: buatId(), m: { t: '_hostputus' } }) }
+      },
+      (c) => {
+        this.client = c;
+        c.on('message', (topik, payload) => {
+          const env = this._baca(payload);
+          if (topik !== dasar + '/h' || !this._baru(env)) return;
+          const id = env.dari;
+          if (env.m && env.m.t === '_putus') { delete this.koneksi[id]; saatPutus(id); return; }
+          this.koneksi[id] = true;
+          saatPesan(id, env.m);
         });
-      }
-    });
-    peer.on('error', gagal);
+        c.subscribe(dasar + '/h', { qos: 1 }, (err) => {
+          if (err) saatGalat({ type: 'subscribe' }); else kapanSiap(kode);
+        });
+      },
+      () => saatGalat({ type: 'broker' })
+    );
   },
 
-  kirimKeHost(m) { if (this.keHost && this.keHost.open) this.keHost.send(m); },
-  kirimKe(id, m) { const c = this.koneksi[id]; if (c && c.open) c.send(m); },
-  siaran(m) { Object.values(this.koneksi).forEach(c => { if (c.open) c.send(m); }); }
+  // ---------- Pemain ----------
+  gabung(kode, status, kapanTerhubung, saatPesan, saatPutus, saatGalat) {
+    const dasar = `${NS}/${kode.toUpperCase()}`;
+    const id = buatId();
+    this.dasar = dasar;
+    this.id = id;
+    status('Menghubungi server...');
+    sambungBroker(
+      {
+        clientId: 'pc-' + id, clean: true, keepalive: 15,
+        // Kalau pemain hilang mendadak, host diberi tahu
+        will: { topic: dasar + '/h', qos: 1,
+                payload: JSON.stringify({ i: buatId(), dari: id, m: { t: '_putus' } }) }
+      },
+      (c) => {
+        this.client = c;
+        let sapa = null;
+        c.on('message', (topik, payload) => {
+          const env = this._baca(payload);
+          if (!this._baru(env)) return;
+          if (sapa) { clearTimeout(sapa); sapa = null; }
+          if (env.m && env.m.t === '_hostputus') { saatPutus(); return; }
+          saatPesan(env.m);
+        });
+        status('Mencari room...');
+        c.subscribe([dasar + '/all', dasar + '/c/' + id], { qos: 1 }, (err) => {
+          if (err) { this._tutup(); saatGalat({ type: 'subscribe' }); return; }
+          kapanTerhubung();   // main.js mengirim pesan 'gabung' di sini
+          sapa = setTimeout(() => { this._tutup(); saatGalat({ type: 'peer-unavailable' }); }, 8000);
+        });
+      },
+      () => saatGalat({ type: 'broker' })
+    );
+  },
+
+  kirimKeHost(m) { this._kirim(this.dasar + '/h', { i: buatId(), dari: this.id, m }); },
+  kirimKe(id, m) { this._kirim(this.dasar + '/c/' + id, { i: buatId(), m }); },
+  siaran(m) { this._kirim(this.dasar + '/all', { i: buatId(), m }); }
 };
