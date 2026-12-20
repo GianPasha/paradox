@@ -34,13 +34,20 @@ const App = {
     if (kode.length !== 4) { UI.pesanMasuk('Kode room harus 4 karakter.'); return; }
     const nama = UI.namaInput();
     this.saya = { id: null, nama, host: false };
-    UI.pesanMasuk('Menghubungkan...');
     Jaringan.gabung(
       kode,
+      (t) => UI.pesanMasuk(t),
       () => { this.kode = kode; UI.setKode(kode); Jaringan.kirimKeHost({ t: 'gabung', nama }); },
       (m) => this.terima(m),
       () => UI.keluar('Koneksi ke host terputus.'),
-      (e) => UI.pesanMasuk(e.type === 'peer-unavailable' ? 'Room tidak ditemukan.' : 'Gagal: ' + (e.type || e))
+      (e) => {
+        if (e.type === 'peer-unavailable')
+          UI.pesanMasuk('Room tidak ditemukan. Cek kodenya dan pastikan host masih membuka halamannya.');
+        else if (['timeout', 'ice-failed', 'tertutup'].includes(e.type))
+          UI.pesanMasuk('Koneksi gagal dibuat. Jaringan mungkin memblokir koneksi langsung. Coba satu wifi yang sama atau ganti jaringan.');
+        else
+          UI.pesanMasuk('Gagal: ' + (e.type || e));
+      }
     );
   },
 
