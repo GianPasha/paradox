@@ -42,9 +42,9 @@ const App = {
       () => UI.keluar('Koneksi ke host terputus.'),
       (e) => {
         if (e.type === 'peer-unavailable')
-          UI.pesanMasuk('Room tidak ditemukan. Cek kodenya dan pastikan host masih membuka halamannya.');
-        else if (['timeout', 'ice-failed', 'tertutup'].includes(e.type))
-          UI.pesanMasuk('Koneksi gagal dibuat. Jaringan mungkin memblokir koneksi langsung. Coba satu wifi yang sama atau ganti jaringan.');
+          UI.pesanMasuk('Room tidak ditemukan atau host tidak aktif. Cek kodenya dan pastikan host masih membuka halamannya.');
+        else if (e.type === 'broker')
+          UI.pesanMasuk('Tidak bisa menjangkau server perantara. Cek internet atau coba jaringan lain.');
         else
           UI.pesanMasuk('Gagal: ' + (e.type || e));
       }
